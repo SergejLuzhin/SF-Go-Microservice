@@ -14,13 +14,24 @@ import (
 
 	"example.com/go-project/handlers"
 	"example.com/go-project/services"
+	"example.com/go-project/utils"
 	"github.com/gorilla/mux"
 )
 
 // newRouter подключает операции пользователей к общему сервису маршрутизатора.
 func newRouter() *mux.Router {
+	return newRouterWithAudit(nil)
+}
+
+// newRouterWithAudit подключает очередь аудита к обработчику при её наличии.
+func newRouterWithAudit(queue *services.EventQueue) *mux.Router {
 	router := mux.NewRouter()
 	handler := handlers.NewUserHandler(services.NewUserService())
+	if queue != nil {
+		handler.SetAudit(queue, func(event services.Event, err error) {
+			log.Printf("audit enqueue operation=%s user_id=%d: %v", event.Operation, event.UserID, err)
+		})
+	}
 	router.HandleFunc("/api/users", handler.Create).Methods(http.MethodPost)
 	router.HandleFunc("/api/users", handler.List).Methods(http.MethodGet)
 	router.HandleFunc("/api/users/{id}", handler.Get).Methods(http.MethodGet)
@@ -72,7 +83,23 @@ func run(ctx context.Context, addr string) error {
 	if err != nil {
 		return fmt.Errorf("listen %s: %w", addr, err)
 	}
-	return serve(ctx, &http.Server{Handler: newRouter()}, listener, 5*time.Second)
+	audit := utils.NewAuditLogger(os.Stderr)
+	queue, err := services.NewEventQueue(1024, 1, audit.Handle, func(_ context.Context, event services.Event, err error) {
+		log.Printf("audit processing operation=%s user_id=%d: %v", event.Operation, event.UserID, err)
+	})
+	if err != nil {
+		listener.Close()
+		return err
+	}
+	return serveWithAudit(ctx, &http.Server{Handler: newRouterWithAudit(queue)}, listener, queue, 5*time.Second)
+}
+
+// serveWithAudit завершает HTTP-сервер перед остановкой очереди и сохраняет обе ошибки.
+func serveWithAudit(ctx context.Context, server *http.Server, listener net.Listener, queue *services.EventQueue, timeout time.Duration) error {
+	serveErr := serve(ctx, server, listener, timeout)
+	stopCtx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	return errors.Join(serveErr, queue.Stop(stopCtx))
 }
 
 // main запускает сервер и обрабатывает сигналы завершения процесса.

@@ -125,7 +125,7 @@ Prometheus → /metrics
 
 ### Этап 10. Асинхронный аудит CRUD
 
-**Статус:** `pending`
+**Статус:** `completed`
 
 **Файлы:** создать `utils/logger.go`, тесты логирования; изменить `services/user_service.go` или обработчики и тесты, `main.go`.
 

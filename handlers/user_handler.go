@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"strconv"
 
@@ -44,6 +45,7 @@ func (h *UserHandler) Get(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "user not found", http.StatusNotFound)
 		return
 	}
+	h.auditEvent(services.EventRead, user.ID)
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(user)
 }
@@ -72,11 +74,34 @@ func parseUserID(w http.ResponseWriter, r *http.Request) (int, bool) {
 // UserHandler обрабатывает запросы пользователей через переданный сервис.
 type UserHandler struct {
 	service userService
+	audit   interface{ Enqueue(services.Event) error }
+	report  func(services.Event, error)
 }
 
 // NewUserHandler создаёт обработчик с общим сервисом пользователей.
 func NewUserHandler(service *services.UserService) *UserHandler {
 	return &UserHandler{service: service}
+}
+
+// SetAudit подключает очередь и диагностику отказов; настройка выполняется до обработки запросов.
+func (h *UserHandler) SetAudit(queue interface{ Enqueue(services.Event) error }, report func(services.Event, error)) {
+	h.audit = queue
+	h.report = report
+}
+
+// auditEvent ставит событие без отката успешной операции при отказе очереди.
+func (h *UserHandler) auditEvent(operation services.EventOperation, id int) {
+	if h.audit == nil {
+		return
+	}
+	event := services.Event{Operation: operation, UserID: id}
+	if err := h.audit.Enqueue(event); err != nil {
+		if h.report != nil {
+			h.report(event, err)
+		} else {
+			log.Printf("audit enqueue operation=%s user_id=%d: %v", operation, id, err)
+		}
+	}
 }
 
 // Create принимает один JSON-объект и возвращает созданного пользователя.
@@ -97,6 +122,7 @@ func (h *UserHandler) Create(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	h.auditEvent(services.EventCreate, saved.ID)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	_ = json.NewEncoder(w).Encode(saved)
@@ -144,6 +170,7 @@ func (h *UserHandler) Update(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	h.auditEvent(services.EventUpdate, saved.ID)
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(saved)
 }
@@ -162,5 +189,6 @@ func (h *UserHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	h.auditEvent(services.EventDelete, id)
 	w.WriteHeader(http.StatusNoContent)
 }
