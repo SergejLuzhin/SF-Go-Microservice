@@ -27,13 +27,20 @@ func newRouter() *mux.Router {
 
 // newRouterWithAudit подключает очередь аудита к обработчику при её наличии.
 func newRouterWithAudit(queue *services.EventQueue) *mux.Router {
+	return newRouterWithRate(queue, utils.RateConfig{RPS: 1000, Burst: 5000})
+}
+
+// newRouterWithRate подключает общий ограничитель и метрики к маршрутам приложения.
+func newRouterWithRate(queue *services.EventQueue, config utils.RateConfig) *mux.Router {
 	router := mux.NewRouter()
 	instrumentation := metrics.New()
+	limiter := utils.NewRateLimiter(config)
 	router.Use(instrumentation.Middleware)
-	router.NotFoundHandler = instrumentation.Middleware(http.NotFoundHandler())
-	router.MethodNotAllowedHandler = instrumentation.Middleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	router.Use(limiter.Middleware)
+	router.NotFoundHandler = instrumentation.Middleware(limiter.Middleware(http.NotFoundHandler()))
+	router.MethodNotAllowedHandler = instrumentation.Middleware(limiter.Middleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
-	}))
+	})))
 	router.Handle("/metrics", instrumentation.Handler()).Methods(http.MethodGet)
 	handler := handlers.NewUserHandler(services.NewUserService())
 	if queue != nil {
@@ -88,6 +95,10 @@ func serve(ctx context.Context, server *http.Server, listener net.Listener, time
 
 // run открывает адрес и запускает сервер до отмены контекста.
 func run(ctx context.Context, addr string) error {
+	rateConfig, err := utils.LoadRateConfig()
+	if err != nil {
+		return err
+	}
 	config, enabled, err := services.LoadMinIOConfig()
 	if err != nil {
 		return err
@@ -124,7 +135,7 @@ func run(ctx context.Context, addr string) error {
 		listener.Close()
 		return err
 	}
-	return serveWithAudit(ctx, &http.Server{Handler: newRouterWithAudit(queue)}, listener, queue, 5*time.Second)
+	return serveWithAudit(ctx, &http.Server{Handler: newRouterWithRate(queue, rateConfig)}, listener, queue, 5*time.Second)
 }
 
 // combineEventHandlers вызывает аудит и уведомление независимо и сохраняет ошибки обоих.

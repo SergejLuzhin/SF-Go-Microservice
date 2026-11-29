@@ -189,7 +189,7 @@ Prometheus → /metrics
 
 ### Этап 16. Ограничение скорости
 
-**Статус:** `pending`
+**Статус:** `completed`
 
 **Файлы:** создать `utils/rate_limiter.go`, `utils/rate_limiter_test.go`; изменить `main.go`, конфигурацию, `go.mod`, `go.sum`.
 
