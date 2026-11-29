@@ -61,7 +61,7 @@ Prometheus → /metrics
 
 ### Этап 04. Создание и чтение пользователей в памяти
 
-**Статус:** `pending`
+**Статус:** `completed`
 
 **Файлы:** создать `services/user_service.go`, `services/user_service_test.go`; использовать `models/user.go`.
 
