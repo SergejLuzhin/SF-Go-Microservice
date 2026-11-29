@@ -81,7 +81,7 @@ Prometheus → /metrics
 
 ### Этап 06. API создания пользователя
 
-**Статус:** `pending`
+**Статус:** `completed`
 
 **Файлы:** создать `handlers/user_handler.go`, `handlers/user_handler_test.go`; изменить `main.go` и тесты маршрутов.
 

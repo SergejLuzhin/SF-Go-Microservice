@@ -12,12 +12,17 @@ import (
 	"syscall"
 	"time"
 
+	"example.com/go-project/handlers"
+	"example.com/go-project/services"
 	"github.com/gorilla/mux"
 )
 
-// newRouter создаёт маршрутизатор приложения без зарегистрированных маршрутов.
+// newRouter создаёт маршрутизатор и подключает создание пользователей к общему сервису.
 func newRouter() *mux.Router {
-	return mux.NewRouter()
+	router := mux.NewRouter()
+	handler := handlers.NewUserHandler(services.NewUserService())
+	router.HandleFunc("/api/users", handler.Create).Methods(http.MethodPost)
+	return router
 }
 
 // httpAddress возвращает настроенный адрес сервера или адрес по умолчанию.
