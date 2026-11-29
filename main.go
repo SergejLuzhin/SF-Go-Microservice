@@ -83,8 +83,9 @@ func run(ctx context.Context, addr string) error {
 	if err != nil {
 		return fmt.Errorf("listen %s: %w", addr, err)
 	}
-	audit := utils.NewAuditLogger(os.Stderr)
-	queue, err := services.NewEventQueue(1024, 1, audit.Handle, func(_ context.Context, event services.Event, err error) {
+	audit := utils.NewAuditLogger(os.Stdout)
+	notification := services.NewNotificationService(os.Stdout)
+	queue, err := services.NewEventQueue(1024, 1, combineEventHandlers(audit.Handle, notification.Handle), func(_ context.Context, event services.Event, err error) {
 		log.Printf("audit processing operation=%s user_id=%d: %v", event.Operation, event.UserID, err)
 	})
 	if err != nil {
@@ -92,6 +93,21 @@ func run(ctx context.Context, addr string) error {
 		return err
 	}
 	return serveWithAudit(ctx, &http.Server{Handler: newRouterWithAudit(queue)}, listener, queue, 5*time.Second)
+}
+
+// combineEventHandlers вызывает аудит и уведомление независимо и сохраняет ошибки обоих.
+func combineEventHandlers(audit, notification services.EventHandler) services.EventHandler {
+	return func(ctx context.Context, event services.Event) error {
+		auditErr := audit(ctx, event)
+		notificationErr := notification(ctx, event)
+		if auditErr != nil {
+			auditErr = fmt.Errorf("audit: %w", auditErr)
+		}
+		if notificationErr != nil {
+			notificationErr = fmt.Errorf("notification: %w", notificationErr)
+		}
+		return errors.Join(auditErr, notificationErr)
+	}
 }
 
 // serveWithAudit завершает HTTP-сервер перед остановкой очереди и сохраняет обе ошибки.

@@ -1,0 +1,124 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"example.com/go-project/models"
+	"example.com/go-project/services"
+	"example.com/go-project/utils"
+)
+
+// TestNotificationHTTP проверяет уведомления и аудит полного HTTP-цикла через очередь.
+func TestNotificationHTTP(t *testing.T) {
+	var audit, notifications bytes.Buffer
+	handler := combineEventHandlers(utils.NewAuditLogger(&audit).Handle, services.NewNotificationService(&notifications).Handle)
+	queue, err := services.NewEventQueue(32, 1, handler, func(context.Context, services.Event, error) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { queue.Stop(context.Background()) })
+	router := newRouterWithAudit(queue)
+	send := func(method, path, body string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader(body)))
+		return w
+	}
+	created := send("POST", "/api/users", `{"id":999,"name":"Name","email":"a@b.co"}`)
+	var user models.User
+	if created.Code != 201 || json.Unmarshal(created.Body.Bytes(), &user) != nil || user.ID <= 0 || user.ID == 999 {
+		t.Fatalf("create %d %s", created.Code, created.Body.String())
+	}
+	path := fmt.Sprintf("/api/users/%d", user.ID)
+	for _, req := range []struct {
+		method, path, body string
+		want               int
+	}{
+		{"GET", path, "", 200}, {"GET", "/api/users", "", 200},
+		{"PUT", path, `{"name":"Next","email":"c@b.co"}`, 200},
+		{"POST", "/api/users", `{"name":"Dup","email":"c@b.co"}`, 409},
+		{"PUT", path, "{}", 400}, {"DELETE", path, "", 204}, {"DELETE", path, "", 404},
+	} {
+		if w := send(req.method, req.path, req.body); w.Code != req.want {
+			t.Fatalf("%s %s: %d", req.method, req.path, w.Code)
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := queue.Stop(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range []string{"CREATE", "READ", "UPDATE", "DELETE"} {
+		if !strings.Contains(audit.String(), fmt.Sprintf("audit operation=%s user_id=%d\n", op, user.ID)) {
+			t.Fatalf("audit %q", audit.String())
+		}
+	}
+	for _, op := range []string{"CREATE", "UPDATE", "DELETE"} {
+		if !strings.Contains(notifications.String(), fmt.Sprintf("notification operation=%s user_id=%d\n", op, user.ID)) {
+			t.Fatalf("notifications %q", notifications.String())
+		}
+	}
+	if strings.Count(notifications.String(), "\n") != 3 || strings.Contains(notifications.String(), "READ") || strings.Count(audit.String(), "\n") != 4 {
+		t.Fatalf("audit %q notifications %q", audit.String(), notifications.String())
+	}
+}
+
+// TestNotificationQueueErrorReport проверяет независимую диагностику ошибки writer через очередь.
+func TestNotificationQueueErrorReport(t *testing.T) {
+	var audit bytes.Buffer
+	reports := make(chan error, 2)
+	handler := combineEventHandlers(utils.NewAuditLogger(&audit).Handle, services.NewNotificationService(failedNotificationWriter{}).Handle)
+	queue, err := services.NewEventQueue(2, 1, handler, func(_ context.Context, event services.Event, err error) {
+		if event.Operation != services.EventCreate || event.UserID != 42 {
+			t.Errorf("event %#v", event)
+		}
+		reports <- err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := queue.Enqueue(services.Event{Operation: services.EventCreate, UserID: 42}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := queue.Stop(ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-reports:
+		if !strings.Contains(err.Error(), "notification:") {
+			t.Fatalf("error %v", err)
+		}
+	default:
+		t.Fatal("error not reported")
+	}
+	if !strings.Contains(audit.String(), "audit operation=CREATE user_id=42") {
+		t.Fatalf("audit %q", audit.String())
+	}
+}
+
+// failedNotificationWriter имитирует неисправный поток уведомлений.
+type failedNotificationWriter struct{}
+
+// Write возвращает ошибку записи.
+func (failedNotificationWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
+
+// TestCombinedErrors проверяет независимые попытки и сохранение обеих ошибок.
+func TestCombinedErrors(t *testing.T) {
+	auditErr, notificationErr := errors.New("audit failed"), errors.New("notification failed")
+	var auditCalls, notificationCalls int
+	handler := combineEventHandlers(func(context.Context, services.Event) error { auditCalls++; return auditErr }, func(context.Context, services.Event) error { notificationCalls++; return notificationErr })
+	err := handler(context.Background(), services.Event{Operation: services.EventCreate, UserID: 1})
+	if !errors.Is(err, auditErr) || !errors.Is(err, notificationErr) || auditCalls != 1 || notificationCalls != 1 || !strings.Contains(err.Error(), "audit:") || !strings.Contains(err.Error(), "notification:") {
+		t.Fatalf("error %v calls %d %d", err, auditCalls, notificationCalls)
+	}
+}

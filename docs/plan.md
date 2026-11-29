@@ -135,7 +135,7 @@ Prometheus → /metrics
 
 ### Этап 11. Учебные уведомления
 
-**Статус:** `pending`
+**Статус:** `completed`
 
 **Файлы:** создать, например, `services/notification_service.go`, `services/notification_service_test.go`; изменить подключение обработчиков событий в `main.go`.
 
