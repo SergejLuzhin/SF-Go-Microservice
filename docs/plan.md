@@ -105,7 +105,7 @@ Prometheus → /metrics
 
 ### Этап 08. API обновления и удаления
 
-**Статус:** `pending`
+**Статус:** `completed`
 
 **Файлы:** изменить `handlers/user_handler.go`, `handlers/user_handler_test.go`, `main.go`.
 

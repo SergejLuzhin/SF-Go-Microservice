@@ -27,6 +27,14 @@ func (f failingCreator) Get(int) (models.User, bool) { return models.User{}, fal
 // List возвращает пустой список в тестовой заглушке.
 func (f failingCreator) List() []models.User { return nil }
 
+// Update возвращает заданную ошибку тестовой заглушки.
+func (f failingCreator) Update(int, models.User) (models.User, error) {
+	return models.User{}, f.err
+}
+
+// Delete возвращает заданную ошибку тестовой заглушки.
+func (f failingCreator) Delete(int) error { return f.err }
+
 // TestListNil проверяет представление пустого списка даже при nil от сервиса.
 func TestListNil(t *testing.T) {
 	response := httptest.NewRecorder()
