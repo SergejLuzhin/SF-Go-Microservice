@@ -165,7 +165,7 @@ Prometheus → /metrics
 
 ### Этап 14. Endpoint и счётчик Prometheus
 
-**Статус:** `pending`
+**Статус:** `completed`
 
 **Файлы:** создать `metrics/prometheus.go`, `metrics/prometheus_test.go`; изменить `main.go`, `go.mod`, `go.sum`.
 

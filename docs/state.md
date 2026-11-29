@@ -1,8 +1,8 @@
 # Текущее состояние
 
-- Этап 13 завершён; следующий этап — 14, endpoint и счётчик Prometheus.
-- Аудит асинхронно сохраняется в MinIO отдельными JSON-объектами со случайными ключами и таймаутом записи. Локальный аудит и уведомления остаются независимыми; доставка best-effort.
-- Изменены `main.go`, `services/integration_service.go`, `services/audit_object_test.go`, `notification_test.go`, `minio_audit_integration_test.go`, `README.md`, `stages/stage-13.md`, `docs/plan.md`, `docs/state.md`.
-- Проверки: `gofmt` — PASS; `go build ./...` — PASS; `go test ./...` — PASS; `go test -race ./...` — PASS; `git diff --check` — PASS; реальный MinIO CRUD-тест под `-race` — PASS; подготовка bucket на MinIO — PASS; итоговая независимая проверка — PASS.
-- Первоначальные замечания тестировщика по остановке и дополнительным сценариям устранены за два повторных цикла. Проблемы не выявлены.
-- Следующий шаг — этап 14 после проверки изменений пользователем.
+- Этап 14 завершён; следующий этап — 15, метрики задержки и ошибок.
+- Добавлены `GET /metrics` и счётчик `http_requests_total` по ограниченным меткам метода, шаблона маршрута и статуса. Неизвестные пути и методы не создают неограниченных серий; RPS вычисляется скоростью счётчика.
+- Изменены `main.go`, `go.mod`, `go.sum`, `metrics/prometheus.go`, `metrics/prometheus_test.go`, `prometheus_test.go`, `stages/stage-14.md`, `docs/plan.md`, `docs/state.md`.
+- Проверки: `gofmt` — PASS; `go build ./...` — PASS; `go test ./...` — PASS; `go test -race ./...` — PASS; `git diff --check` — PASS; подготовка bucket и CRUD-аудит на реальном MinIO — PASS; независимая проверка — PASS.
+- Гистограмма задержки и rate limiting относятся к последующим этапам. Проблемы не выявлены.
+- Следующий шаг — этап 15 после проверки изменений пользователем.

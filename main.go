@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"example.com/go-project/handlers"
+	"example.com/go-project/metrics"
 	"example.com/go-project/services"
 	"example.com/go-project/utils"
 	"github.com/gorilla/mux"
@@ -27,6 +28,13 @@ func newRouter() *mux.Router {
 // newRouterWithAudit подключает очередь аудита к обработчику при её наличии.
 func newRouterWithAudit(queue *services.EventQueue) *mux.Router {
 	router := mux.NewRouter()
+	instrumentation := metrics.New()
+	router.Use(instrumentation.Middleware)
+	router.NotFoundHandler = instrumentation.Middleware(http.NotFoundHandler())
+	router.MethodNotAllowedHandler = instrumentation.Middleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+	}))
+	router.Handle("/metrics", instrumentation.Handler()).Methods(http.MethodGet)
 	handler := handlers.NewUserHandler(services.NewUserService())
 	if queue != nil {
 		handler.SetAudit(queue, func(event services.Event, err error) {
