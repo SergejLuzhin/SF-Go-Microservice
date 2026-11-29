@@ -51,7 +51,7 @@ Prometheus → /metrics
 
 ### Этап 03. Модель и проверка данных пользователя
 
-**Статус:** `pending`
+**Статус:** `completed`
 
 **Файлы:** создать `models/user.go`, `models/user_test.go`.
 
