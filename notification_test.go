@@ -122,3 +122,51 @@ func TestCombinedErrors(t *testing.T) {
 		t.Fatalf("error %v calls %d %d", err, auditCalls, notificationCalls)
 	}
 }
+
+// TestAuditSinkFailures проверяет независимость аудита, S3 и уведомлений через очередь.
+func TestAuditSinkFailures(t *testing.T) {
+	for _, failAudit := range []bool{false, true} {
+		t.Run(fmt.Sprintf("audit=%v", failAudit), func(t *testing.T) {
+			failure := errors.New("sink failure")
+			var auditCalls, s3Calls, notificationCalls int
+			audit := func(context.Context, services.Event) error {
+				auditCalls++
+				if failAudit {
+					return failure
+				}
+				return nil
+			}
+			s3 := func(context.Context, services.Event) error {
+				s3Calls++
+				if !failAudit {
+					return failure
+				}
+				return nil
+			}
+			notify := func(context.Context, services.Event) error { notificationCalls++; return nil }
+			reports := make(chan error, 2)
+			queue, err := services.NewEventQueue(2, 1, combineEventHandlers(combineEventHandlers(audit, s3), notify), func(_ context.Context, _ services.Event, err error) { reports <- err })
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i := 1; i <= 2; i++ {
+				if err := queue.Enqueue(services.Event{Operation: services.EventCreate, UserID: i}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			if err := queue.Stop(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if auditCalls != 2 || s3Calls != 2 || notificationCalls != 2 || len(reports) != 2 {
+				t.Fatalf("calls: %d %d %d reports %d", auditCalls, s3Calls, notificationCalls, len(reports))
+			}
+			for i := 0; i < 2; i++ {
+				if !errors.Is(<-reports, failure) {
+					t.Fatal("missing failure")
+				}
+			}
+		})
+	}
+}

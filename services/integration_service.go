@@ -1,18 +1,64 @@
 package services
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/url"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
 	"github.com/minio/minio-go/v7/pkg/s3utils"
 )
+
+// objectWriter описывает сохранение объекта в S3.
+type objectWriter interface {
+	PutObject(context.Context, string, string, io.Reader, int64, minio.PutObjectOptions) (minio.UploadInfo, error)
+}
+
+// AuditObjectWriter сохраняет каждое событие в отдельный JSON-объект S3.
+type AuditObjectWriter struct {
+	client  objectWriter
+	bucket  string
+	random  io.Reader
+	timeout time.Duration
+}
+
+// NewAuditObjectWriter создаёт обработчик с ограничением времени записи.
+func NewAuditObjectWriter(client *minio.Client, bucket string) *AuditObjectWriter {
+	return &AuditObjectWriter{client: client, bucket: bucket, random: rand.Reader, timeout: 2 * time.Second}
+}
+
+// Handle записывает событие с независимым случайным ключом и возвращает ошибку.
+func (a *AuditObjectWriter) Handle(ctx context.Context, event Event) error {
+	var id [16]byte
+	if _, err := io.ReadFull(a.random, id[:]); err != nil {
+		return fmt.Errorf("generate audit object key: %w", err)
+	}
+	data, err := json.Marshal(struct {
+		Operation EventOperation `json:"operation"`
+		UserID    int            `json:"user_id"`
+	}{event.Operation, event.UserID})
+	if err != nil {
+		return fmt.Errorf("encode audit event: %w", err)
+	}
+	writeCtx, cancel := context.WithTimeout(ctx, a.timeout)
+	defer cancel()
+	_, err = a.client.PutObject(writeCtx, a.bucket, "audit/"+hex.EncodeToString(id[:])+".json", bytes.NewReader(data), int64(len(data)), minio.PutObjectOptions{ContentType: "application/json"})
+	if err != nil {
+		return fmt.Errorf("write audit object: %w", err)
+	}
+	return nil
+}
 
 // MinIOConfig содержит настройки соединения с S3-совместимым хранилищем.
 type MinIOConfig struct {

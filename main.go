@@ -16,6 +16,7 @@ import (
 	"example.com/go-project/services"
 	"example.com/go-project/utils"
 	"github.com/gorilla/mux"
+	"github.com/minio/minio-go/v7"
 )
 
 // newRouter подключает операции пользователей к общему сервису маршрутизатора.
@@ -87,8 +88,9 @@ func run(ctx context.Context, addr string) error {
 	if err != nil {
 		return fmt.Errorf("listen %s: %w", addr, err)
 	}
+	var client *minio.Client
 	if enabled {
-		client, err := services.NewMinIOClient(config)
+		client, err = services.NewMinIOClient(config)
 		if err != nil {
 			listener.Close()
 			return err
@@ -102,8 +104,12 @@ func run(ctx context.Context, addr string) error {
 		}
 	}
 	audit := utils.NewAuditLogger(os.Stdout)
+	auditHandler := services.EventHandler(audit.Handle)
+	if client != nil {
+		auditHandler = combineEventHandlers(auditHandler, services.NewAuditObjectWriter(client, config.Bucket).Handle)
+	}
 	notification := services.NewNotificationService(os.Stdout)
-	queue, err := services.NewEventQueue(1024, 1, combineEventHandlers(audit.Handle, notification.Handle), func(_ context.Context, event services.Event, err error) {
+	queue, err := services.NewEventQueue(1024, 1, combineEventHandlers(auditHandler, notification.Handle), func(_ context.Context, event services.Event, err error) {
 		log.Printf("audit processing operation=%s user_id=%d: %v", event.Operation, event.UserID, err)
 	})
 	if err != nil {
