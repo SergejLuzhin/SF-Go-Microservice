@@ -17,11 +17,13 @@ import (
 	"github.com/gorilla/mux"
 )
 
-// newRouter создаёт маршрутизатор и подключает создание пользователей к общему сервису.
+// newRouter подключает создание и чтение пользователей к общему сервису маршрутизатора.
 func newRouter() *mux.Router {
 	router := mux.NewRouter()
 	handler := handlers.NewUserHandler(services.NewUserService())
 	router.HandleFunc("/api/users", handler.Create).Methods(http.MethodPost)
+	router.HandleFunc("/api/users", handler.List).Methods(http.MethodGet)
+	router.HandleFunc("/api/users/{id}", handler.Get).Methods(http.MethodGet)
 	return router
 }
 

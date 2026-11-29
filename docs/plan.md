@@ -91,7 +91,7 @@ Prometheus → /metrics
 
 ### Этап 07. API получения пользователей
 
-**Статус:** `pending`
+**Статус:** `completed`
 
 **Файлы:** изменить `handlers/user_handler.go`, `handlers/user_handler_test.go`, `main.go`.
 

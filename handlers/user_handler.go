@@ -5,16 +5,57 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 
 	"example.com/go-project/models"
 	"example.com/go-project/services"
+	"github.com/gorilla/mux"
 )
 
 const maxUserBody = 1 << 20
 
-// userCreator описывает создание пользователя, необходимое обработчику.
+// userCreator описывает операции создания и чтения пользователей для обработчика.
 type userCreator interface {
 	Create(models.User) (models.User, error)
+	Get(int) (models.User, bool)
+	List() []models.User
+}
+
+// List возвращает снимок пользователей в виде JSON-массива без гарантии порядка.
+func (h *UserHandler) List(w http.ResponseWriter, r *http.Request) {
+	users := h.service.List()
+	if users == nil {
+		users = []models.User{}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(users)
+}
+
+// Get возвращает пользователя по положительному десятичному ID из маршрута.
+func (h *UserHandler) Get(w http.ResponseWriter, r *http.Request) {
+	raw := mux.Vars(r)["id"]
+	if raw == "" {
+		http.Error(w, "invalid user ID", http.StatusBadRequest)
+		return
+	}
+	for i := 0; i < len(raw); i++ {
+		if raw[i] < '0' || raw[i] > '9' {
+			http.Error(w, "invalid user ID", http.StatusBadRequest)
+			return
+		}
+	}
+	id, err := strconv.Atoi(raw)
+	if err != nil || id <= 0 {
+		http.Error(w, "invalid user ID", http.StatusBadRequest)
+		return
+	}
+	user, ok := h.service.Get(id)
+	if !ok {
+		http.Error(w, "user not found", http.StatusNotFound)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(user)
 }
 
 // UserHandler обрабатывает запросы пользователей через переданный сервис.

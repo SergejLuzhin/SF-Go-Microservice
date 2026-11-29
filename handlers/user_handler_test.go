@@ -21,6 +21,21 @@ func (f failingCreator) Create(models.User) (models.User, error) {
 	return models.User{}, f.err
 }
 
+// Get возвращает отсутствие пользователя в тестовой заглушке.
+func (f failingCreator) Get(int) (models.User, bool) { return models.User{}, false }
+
+// List возвращает пустой список в тестовой заглушке.
+func (f failingCreator) List() []models.User { return nil }
+
+// TestListNil проверяет представление пустого списка даже при nil от сервиса.
+func TestListNil(t *testing.T) {
+	response := httptest.NewRecorder()
+	(&UserHandler{service: failingCreator{}}).List(response, httptest.NewRequest(http.MethodGet, "/", nil))
+	if response.Code != http.StatusOK || strings.TrimSpace(response.Body.String()) != "[]" {
+		t.Fatalf("status %d, body %q", response.Code, response.Body.String())
+	}
+}
+
 // TestCreate проверяет нормализацию, назначение ID и конфликт email.
 func TestCreate(t *testing.T) {
 	service := services.NewUserService()
