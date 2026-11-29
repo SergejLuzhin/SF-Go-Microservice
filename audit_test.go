@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -148,6 +150,10 @@ func TestAuditConcurrentStop(t *testing.T) {
 // TestAuditConcurrentCRUDStop проверяет полные параллельные CRUD-циклы при остановке очереди.
 func TestAuditConcurrentCRUDStop(t *testing.T) {
 	const count = 12
+	var diagnostics bytes.Buffer
+	previousOutput := log.Writer()
+	log.SetOutput(&diagnostics)
+	t.Cleanup(func() { log.SetOutput(previousOutput) })
 	var mu sync.Mutex
 	var processed []services.Event
 	workerStarted := make(chan struct{})
@@ -175,6 +181,7 @@ func TestAuditConcurrentCRUDStop(t *testing.T) {
 	})
 	router := newRouterWithAudit(queue)
 	ready := make(chan struct{}, count)
+	userIDs := make(chan int, count)
 	resume := make(chan struct{})
 	var resumeOnce sync.Once
 	unblock := func() { resumeOnce.Do(func() { close(resume) }) }
@@ -198,6 +205,7 @@ func TestAuditConcurrentCRUDStop(t *testing.T) {
 				return
 			}
 			path := fmt.Sprintf("/api/users/%d", user.ID)
+			userIDs <- user.ID
 			ready <- struct{}{}
 			<-resume
 			if response = send("GET", path, ""); response.Code != 200 {
@@ -252,6 +260,15 @@ func TestAuditConcurrentCRUDStop(t *testing.T) {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("CRUD workers did not finish")
+	}
+	close(userIDs)
+	for id := range userIDs {
+		for _, operation := range []string{"READ", "UPDATE", "DELETE"} {
+			message := fmt.Sprintf("audit enqueue operation=%s user_id=%d: %v", operation, id, services.ErrQueueClosed)
+			if !strings.Contains(diagnostics.String(), message) {
+				t.Errorf("missing diagnostic %q", message)
+			}
+		}
 	}
 	select {
 	case err := <-stopDone:

@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -168,5 +170,86 @@ func TestAuditSinkFailures(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestAuditHTTPWithS3Failure проверяет CRUD и обработку следующих событий при отказе реальной записи S3.
+func TestAuditHTTPWithS3Failure(t *testing.T) {
+	var writes atomic.Int32
+	s3 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Query().Has("location") {
+			w.Header().Set("Content-Type", "application/xml")
+			_, _ = io.WriteString(w, `<LocationConstraint xmlns="http://s3.amazonaws.com/doc/2006-03-01/">us-east-1</LocationConstraint>`)
+			return
+		}
+		if r.Method == http.MethodPut {
+			writes.Add(1)
+		}
+		w.Header().Set("Content-Type", "application/xml")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, `<Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>`)
+	}))
+	defer s3.Close()
+	client, err := services.NewMinIOClient(services.MinIOConfig{
+		Endpoint: strings.TrimPrefix(s3.URL, "http://"), Bucket: "test-bucket",
+		AccessKey: "fake-access", SecretKey: "fake-secret",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var audit, notifications bytes.Buffer
+	reports := make(chan struct {
+		event services.Event
+		err   error
+	}, 2)
+	auditHandler := combineEventHandlers(utils.NewAuditLogger(&audit).Handle, services.NewAuditObjectWriter(client, "test-bucket").Handle)
+	queue, err := services.NewEventQueue(4, 1, combineEventHandlers(auditHandler, services.NewNotificationService(&notifications).Handle),
+		func(_ context.Context, event services.Event, err error) {
+			reports <- struct {
+				event services.Event
+				err   error
+			}{event, err}
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = queue.Stop(ctx)
+	})
+	router := newRouterWithAudit(queue)
+	var ids []int
+	for _, email := range []string{"first@example.com", "second@example.com"} {
+		w := httptest.NewRecorder()
+		body := fmt.Sprintf(`{"name":"Name","email":%q}`, email)
+		router.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/users", strings.NewReader(body)))
+		var user models.User
+		if w.Code != http.StatusCreated || json.Unmarshal(w.Body.Bytes(), &user) != nil || user.ID <= 0 {
+			t.Fatalf("create: %d %s", w.Code, w.Body.String())
+		}
+		ids = append(ids, user.ID)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := queue.Stop(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if writes.Load() != 2 || len(reports) != 2 || ids[0] == ids[1] {
+		t.Fatalf("writes=%d reports=%d ids=%v", writes.Load(), len(reports), ids)
+	}
+	for _, id := range ids {
+		report := <-reports
+		if report.event != (services.Event{Operation: services.EventCreate, UserID: id}) ||
+			!strings.Contains(report.err.Error(), "write audit object") {
+			t.Fatalf("report: %#v %v", report.event, report.err)
+		}
+		for _, entry := range []struct {
+			output, prefix string
+		}{{audit.String(), "audit"}, {notifications.String(), "notification"}} {
+			if !strings.Contains(entry.output, fmt.Sprintf("%s operation=CREATE user_id=%d\n", entry.prefix, id)) {
+				t.Fatalf("missing %s for user %d: %q", entry.prefix, id, entry.output)
+			}
+		}
 	}
 }
