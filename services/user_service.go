@@ -14,6 +14,9 @@ var ErrEmailConflict = errors.New("email already exists")
 // ErrIDExhausted обозначает исчерпание положительных идентификаторов.
 var ErrIDExhausted = errors.New("user IDs exhausted")
 
+// ErrUserNotFound обозначает отсутствие пользователя с указанным идентификатором.
+var ErrUserNotFound = errors.New("user not found")
+
 // UserService хранит пользователей в памяти; после первого использования его нельзя копировать.
 type UserService struct {
 	mu     sync.RWMutex
@@ -46,6 +49,44 @@ func (s *UserService) Create(user models.User) (models.User, error) {
 	s.users[normalized.ID] = normalized
 	s.emails[normalized.Email] = normalized.ID
 	return normalized, nil
+}
+
+// Update заменяет данные пользователя; валидация выполняется до проверки существования ID.
+// Идентификатор берётся из аргумента id, а не из входной структуры.
+func (s *UserService) Update(id int, user models.User) (models.User, error) {
+	normalized, err := user.NormalizeAndValidate()
+	if err != nil {
+		return models.User{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	existing, ok := s.users[id]
+	if !ok {
+		return models.User{}, ErrUserNotFound
+	}
+	if owner, exists := s.emails[normalized.Email]; exists && owner != id {
+		return models.User{}, ErrEmailConflict
+	}
+	if existing.Email != normalized.Email {
+		delete(s.emails, existing.Email)
+	}
+	normalized.ID = id
+	s.users[id] = normalized
+	s.emails[normalized.Email] = id
+	return normalized, nil
+}
+
+// Delete удаляет пользователя и освобождает его адрес; идентификаторы не переиспользуются.
+func (s *UserService) Delete(id int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	user, ok := s.users[id]
+	if !ok {
+		return ErrUserNotFound
+	}
+	delete(s.users, id)
+	delete(s.emails, user.Email)
+	return nil
 }
 
 // Get возвращает копию пользователя по ID и признак его наличия.

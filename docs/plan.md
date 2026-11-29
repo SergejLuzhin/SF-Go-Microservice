@@ -71,7 +71,7 @@ Prometheus → /metrics
 
 ### Этап 05. Обновление и удаление пользователей
 
-**Статус:** `pending`
+**Статус:** `completed`
 
 **Файлы:** изменить `services/user_service.go` и `services/user_service_test.go`.
 
