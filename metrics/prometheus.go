@@ -3,24 +3,27 @@ package metrics
 import (
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/gorilla/mux"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
-// Metrics содержит независимый registry и счётчик завершённых HTTP-запросов.
+// Metrics содержит независимый registry, счётчик и гистограмму завершённых запросов.
 type Metrics struct {
 	registry *prometheus.Registry
 	requests *prometheus.CounterVec
+	duration *prometheus.HistogramVec
 }
 
 // New создаёт отдельный набор метрик без глобальной регистрации.
 func New() *Metrics {
 	registry := prometheus.NewRegistry()
 	counter := prometheus.NewCounterVec(prometheus.CounterOpts{Name: "http_requests_total", Help: "Total number of HTTP requests."}, []string{"method", "endpoint", "status"})
-	registry.MustRegister(counter)
-	return &Metrics{registry: registry, requests: counter}
+	duration := prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "http_request_duration_seconds", Help: "HTTP request duration in seconds.", Buckets: prometheus.DefBuckets}, []string{"method", "endpoint"})
+	registry.MustRegister(counter, duration)
+	return &Metrics{registry: registry, requests: counter, duration: duration}
 }
 
 // Handler возвращает обработчик экспорта метрик Prometheus.
@@ -28,9 +31,10 @@ func (m *Metrics) Handler() http.Handler {
 	return promhttp.HandlerFor(m.registry, promhttp.HandlerOpts{})
 }
 
-// Middleware учитывает фактический статус и шаблон совпавшего маршрута.
+// Middleware учитывает статус, шаблон маршрута и длительность завершённого запроса.
 func (m *Metrics) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
 		endpoint := "unmatched"
 		if route := mux.CurrentRoute(r); route != nil {
 			if template, err := route.GetPathTemplate(); err == nil {
@@ -43,7 +47,9 @@ func (m *Metrics) Middleware(next http.Handler) http.Handler {
 		if status == 0 {
 			status = http.StatusOK
 		}
-		m.requests.WithLabelValues(normalizeMethod(r.Method), endpoint, strconv.Itoa(status)).Inc()
+		method := normalizeMethod(r.Method)
+		m.requests.WithLabelValues(method, endpoint, strconv.Itoa(status)).Inc()
+		m.duration.WithLabelValues(method, endpoint).Observe(time.Since(start).Seconds())
 	})
 }
 

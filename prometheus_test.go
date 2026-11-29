@@ -40,6 +40,10 @@ func TestRouterMetrics(t *testing.T) {
 		`http_requests_total{endpoint="unmatched",method="GET",status="404"} 2`,
 		`http_requests_total{endpoint="unmatched",method="OTHER",status="404"} 2`,
 		`http_requests_total{endpoint="unmatched",method="PATCH",status="405"} 1`,
+		`http_request_duration_seconds_count{endpoint="/api/users/{id}",method="GET"} 2`,
+		`http_request_duration_seconds_count{endpoint="unmatched",method="GET"} 2`,
+		`http_request_duration_seconds_count{endpoint="unmatched",method="OTHER"} 2`,
+		`http_request_duration_seconds_count{endpoint="unmatched",method="PATCH"} 1`,
 	} {
 		if !strings.Contains(output, line) {
 			t.Errorf("missing %q in %s", line, output)

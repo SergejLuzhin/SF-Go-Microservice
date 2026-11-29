@@ -179,7 +179,7 @@ Prometheus → /metrics
 
 ### Этап 15. Метрики задержки и ошибок
 
-**Статус:** `pending`
+**Статус:** `completed`
 
 **Файлы:** изменить `metrics/prometheus.go`, `metrics/prometheus_test.go`; при необходимости изменить подключение middleware.
 
