@@ -115,7 +115,7 @@ Prometheus → /metrics
 
 ### Этап 09. Очередь фоновых операций
 
-**Статус:** `pending`
+**Статус:** `completed`
 
 **Файлы:** создать, например, `services/events.go`, `services/events_test.go`; изменить `main.go` для управления жизненным циклом.
 
