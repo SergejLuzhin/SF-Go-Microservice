@@ -1,9 +1,16 @@
 package main
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
+	"time"
 
 	"github.com/gorilla/mux"
 )
@@ -21,7 +28,50 @@ func httpAddress() string {
 	return ":8080"
 }
 
-// main запускает HTTP-сервер и сообщает о невозможности запуска.
+// serve управляет сервером до ошибки обслуживания или отмены контекста.
+func serve(ctx context.Context, server *http.Server, listener net.Listener, timeout time.Duration) error {
+	defer listener.Close()
+	result := make(chan error, 1)
+	go func() {
+		result <- server.Serve(listener)
+	}()
+
+	select {
+	case err := <-result:
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return err
+	case <-ctx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), timeout)
+		defer cancel()
+		shutdownErr := server.Shutdown(shutdownCtx)
+		if shutdownErr != nil {
+			_ = server.Close()
+		}
+		serveErr := <-result
+		if errors.Is(serveErr, http.ErrServerClosed) {
+			serveErr = nil
+		}
+		return errors.Join(shutdownErr, serveErr)
+	}
+}
+
+// run открывает адрес и запускает сервер до отмены контекста.
+func run(ctx context.Context, addr string) error {
+	listener, err := net.Listen("tcp", addr)
+	if err != nil {
+		return fmt.Errorf("listen %s: %w", addr, err)
+	}
+	return serve(ctx, &http.Server{Handler: newRouter()}, listener, 5*time.Second)
+}
+
+// main запускает сервер и обрабатывает сигналы завершения процесса.
 func main() {
-	log.Fatal(http.ListenAndServe(httpAddress(), newRouter()))
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx, httpAddress()); err != nil {
+		log.Print(err)
+		os.Exit(1)
+	}
 }
