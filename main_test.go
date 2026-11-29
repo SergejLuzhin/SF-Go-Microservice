@@ -66,11 +66,23 @@ func TestRouterReadUsers(t *testing.T) {
 			t.Errorf("%s: status %d", path, response.Code)
 		}
 	}
-	if response := get("/api/users"); strings.TrimSpace(response.Body.String()) != strings.TrimSpace(list.Body.String()) {
-		var after []models.User
-		if err := json.Unmarshal(response.Body.Bytes(), &after); err != nil || len(after) != len(users) {
-			t.Fatalf("list changed: %s", response.Body.String())
+	response := get("/api/users")
+	var after []models.User
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &after) != nil || len(after) != len(users) {
+		t.Fatalf("list changed: status %d, body %s", response.Code, response.Body.String())
+	}
+	expected := make(map[int]models.User, len(users))
+	for _, user := range users {
+		expected[user.ID] = user
+	}
+	for _, user := range after {
+		if want, ok := expected[user.ID]; !ok || want != user {
+			t.Fatalf("unexpected user after invalid requests: %#v", user)
 		}
+		delete(expected, user.ID)
+	}
+	if len(expected) != 0 {
+		t.Fatalf("missing users after invalid requests: %v", expected)
 	}
 }
 

@@ -14,8 +14,8 @@ import (
 
 const maxUserBody = 1 << 20
 
-// userCreator описывает операции создания и чтения пользователей для обработчика.
-type userCreator interface {
+// userService описывает операции создания и чтения пользователей для обработчика.
+type userService interface {
 	Create(models.User) (models.User, error)
 	Get(int) (models.User, bool)
 	List() []models.User
@@ -60,7 +60,7 @@ func (h *UserHandler) Get(w http.ResponseWriter, r *http.Request) {
 
 // UserHandler обрабатывает запросы пользователей через переданный сервис.
 type UserHandler struct {
-	service userCreator
+	service userService
 }
 
 // NewUserHandler создаёт обработчик с общим сервисом пользователей.
