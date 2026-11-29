@@ -15,6 +15,17 @@ import (
 	"time"
 )
 
+// withoutMinIOEnv исключает внешние настройки MinIO из окружения дочернего процесса.
+func withoutMinIOEnv() []string {
+	var env []string
+	for _, item := range os.Environ() {
+		if !strings.HasPrefix(item, "MINIO_") {
+			env = append(env, item)
+		}
+	}
+	return env
+}
+
 // waitSignal ограничивает время ожидания завершения тестовой операции.
 func waitSignal(t *testing.T, ch <-chan struct{}) {
 	t.Helper()
@@ -164,7 +175,7 @@ func TestProcessSignals(t *testing.T) {
 			addr := listener.Addr().String()
 			listener.Close()
 			cmd := exec.Command(os.Args[0], "-test.run=^TestProcessSignals$")
-			cmd.Env = append(os.Environ(), "SERVER_TEST_CHILD=1", "HTTP_ADDR="+addr)
+			cmd.Env = append(withoutMinIOEnv(), "SERVER_TEST_CHILD=1", "HTTP_ADDR="+addr)
 			var output bytes.Buffer
 			cmd.Stdout, cmd.Stderr = &output, &output
 			if err := cmd.Start(); err != nil {
@@ -226,7 +237,7 @@ func TestProcessOccupiedAddress(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestProcessSignals$")
-	cmd.Env = append(os.Environ(), "SERVER_TEST_CHILD=1", "HTTP_ADDR="+listener.Addr().String())
+	cmd.Env = append(withoutMinIOEnv(), "SERVER_TEST_CHILD=1", "HTTP_ADDR="+listener.Addr().String())
 	output, err := cmd.CombinedOutput()
 	var exitErr *exec.ExitError
 	if !errors.As(err, &exitErr) || exitErr.ExitCode() == 0 || !strings.Contains(string(output), "listen") {

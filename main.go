@@ -79,9 +79,27 @@ func serve(ctx context.Context, server *http.Server, listener net.Listener, time
 
 // run открывает адрес и запускает сервер до отмены контекста.
 func run(ctx context.Context, addr string) error {
+	config, enabled, err := services.LoadMinIOConfig()
+	if err != nil {
+		return err
+	}
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
 		return fmt.Errorf("listen %s: %w", addr, err)
+	}
+	if enabled {
+		client, err := services.NewMinIOClient(config)
+		if err != nil {
+			listener.Close()
+			return err
+		}
+		initCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		err = services.PrepareBucket(initCtx, client, config.Bucket)
+		cancel()
+		if err != nil {
+			listener.Close()
+			return fmt.Errorf("MinIO initialization failed: %w", err)
+		}
 	}
 	audit := utils.NewAuditLogger(os.Stdout)
 	notification := services.NewNotificationService(os.Stdout)

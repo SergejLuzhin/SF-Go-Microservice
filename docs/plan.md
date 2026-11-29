@@ -145,7 +145,7 @@ Prometheus → /metrics
 
 ### Этап 12. Клиент MinIO и конфигурация
 
-**Статус:** `pending`
+**Статус:** `completed`
 
 **Файлы:** создать, например, `services/integration_service.go`, `services/integration_service_test.go`; изменить `go.mod`, `go.sum` и конфигурацию в `main.go`.
 
