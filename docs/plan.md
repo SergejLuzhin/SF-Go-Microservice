@@ -209,7 +209,7 @@ Prometheus → /metrics
 
 ### Этап 18. Docker Compose и локальный MinIO
 
-**Статус:** `pending`
+**Статус:** `completed`
 
 **Файлы:** создать `docker-compose.yml`; обновить `README.md` и при необходимости конфигурацию приложения.
 
