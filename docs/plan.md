@@ -199,7 +199,7 @@ Prometheus → /metrics
 
 ### Этап 17. Docker-образ
 
-**Статус:** `pending`
+**Статус:** `completed`
 
 **Файлы:** создать `Dockerfile`, при необходимости `.dockerignore`; обновить `README.md` инструкциями сборки и запуска.
 

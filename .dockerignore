@@ -1,0 +1,8 @@
+.git
+.opencode
+.env
+.env.*
+*.env
+docs
+stages
+README.md
