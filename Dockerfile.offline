@@ -1,0 +1,13 @@
+FROM golang:1.27.4 AS build
+WORKDIR /src
+COPY . .
+RUN --mount=type=bind,from=gomodproxy,target=/gomodproxy,ro \
+    CGO_ENABLED=0 GOPROXY=file:///gomodproxy GOSUMDB=off GOTOOLCHAIN=local \
+    go build -mod=readonly -trimpath -o /server .
+
+FROM scratch
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
+COPY --from=build /server /server
+USER 65532:65532
+EXPOSE 8080
+ENTRYPOINT ["/server"]
